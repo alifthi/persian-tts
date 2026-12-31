@@ -51,6 +51,8 @@ class Trainer:
             self.rank, self.world = 0, 1
         self.device = torch.device("cuda", torch.cuda.current_device()) if torch.cuda.is_available() else torch.device("cpu")
         self.is_main = self.rank == 0
+        if cfg.train.num_threads > 0:
+            torch.set_num_threads(cfg.train.num_threads)
         torch.manual_seed(cfg.train.seed + self.rank)
         torch.backends.cudnn.benchmark = True
         torch.backends.cuda.matmul.allow_tf32 = True
@@ -128,6 +130,31 @@ class Trainer:
     # ------------------------------------------------------------------ checkpoints
     def _on_sigterm(self, *_):
         self._stop = True
+
+    def _ram_gb(self):
+        """RAM used by this process plus its data-loader workers, in GB."""
+        import psutil
+        me = psutil.Process()
+        total = me.memory_info().rss
+        for child in me.children(recursive=True):
+            try:
+                total += child.memory_info().rss
+            except psutil.NoSuchProcess:
+                pass
+        return total / 2**30
+
+    def _check_ram(self):
+        """Ask the training loop to save and stop when RAM use is above train.max_ram_gb.
+
+        Single-process (CPU) training only: under DDP only rank 0 runs this check.
+        """
+        limit = self.cfg.train.max_ram_gb
+        if limit <= 0:
+            return
+        used = self._ram_gb()
+        if used > limit:
+            print(f"RAM use {used:.1f} GB is above max_ram_gb={limit}; saving and stopping", flush=True)
+            self._stop = True
 
     def _warm_start(self, path):
         ck = torch.load(path, map_location="cpu", weights_only=False)
@@ -302,6 +329,7 @@ class Trainer:
                     self.writer.add_scalar("perf/steps_per_sec", t.log_every / dt, self.step)
                     if not all(math.isfinite(v) for v in msg.values()):
                         print("WARNING: non-finite loss detected", msg)
+                    self._check_ram()
                     mem = torch.cuda.max_memory_allocated() / 2**30 if self.device.type == "cuda" else 0.0
                     self.writer.add_scalar("perf/max_mem_gb", mem, self.step)
                     print(f"step {self.step} ep {self.epoch} " + " ".join(f"{k}={v:.3f}" for k, v in msg.items())

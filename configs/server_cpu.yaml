@@ -1,0 +1,33 @@
+# Fine-tune Persian VITS on a shared server, CPU only, within 16 cores and 32 GB RAM.
+# Start it with scripts/run_server_train.sh (it pins the cores and sets the hard RAM cap).
+#
+# CPU budget: 12 torch threads for the model + 4 data-loader workers = 16 cores.
+# RAM budget: the trainer saves and stops at 28 GB, below the 32 GB hard cap,
+#             so the run ends cleanly instead of being killed.
+name: persian-vits-server-cpu
+out_dir: runs
+model: {}
+data:
+  root: data/processed
+  train_manifest: data/processed/train.jsonl
+  val_manifest: data/processed/val.jsonl
+  speakers: data/processed/speakers.json
+  text_frontend: phonemes
+  max_frames_per_batch: 6000
+  max_batch_size: 12
+  eval_batch_size: 1
+  num_workers: 4
+train:
+  init_from: data/pretrained/persian_init_phonemes.pt  # convert_piper_checkpoint.py --frontend phonemes
+  freeze_decoder_steps: 2000
+  max_steps: 150000
+  learning_rate: 2.0e-4
+  learning_rate_d: 1.0e-4
+  warmup_steps: 1000
+  precision: fp32  # bf16 autocast on CPU is slower than fp32
+  log_every: 100
+  eval_every: 2500
+  save_every: 2500
+  keep_last: 3
+  num_threads: 12
+  max_ram_gb: 28

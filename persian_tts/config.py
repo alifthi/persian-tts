@@ -82,6 +82,9 @@ class TrainConfig:
     ema_decay: float = 0.9995
     init_from: Optional[str] = None  # warm-start checkpoint (e.g. from a larger run); must be commercially licensed
     compile: bool = False
+    # CPU / shared-server limits. 0 means "no limit".
+    num_threads: int = 0  # torch intra-op threads for the training process
+    max_ram_gb: float = 0.0  # save a checkpoint and stop if RAM use (incl. data workers) goes above this
 
 
 @dataclass
