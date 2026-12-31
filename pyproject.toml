@@ -11,7 +11,7 @@ license = { text = "Apache-2.0" }
 dependencies = [
   "torch>=2.3",
   "torchaudio>=2.3",
-  "numpy",
+  "numpy<2.6",  # numba (used by librosa and monotonic_align) does not support numpy 2.6 yet
   "scipy",
   "soundfile",
   "librosa",

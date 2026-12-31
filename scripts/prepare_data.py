@@ -99,6 +99,8 @@ def main():
                     uid, text, spk, path, dur, err = f.result()
                     if err:
                         rejected["decode_error"] += 1
+                        if rejected["decode_error"] <= 5:  # show the first few, so a broken setup is visible
+                            print(f"\n[decode_error] {uid}: {err}", flush=True)
                         continue
                     records.append(dict(id=uid, audio=str(Path(path).relative_to(out)), text=text,
                                         speaker=spk, source=name, duration=round(dur, 3)))
