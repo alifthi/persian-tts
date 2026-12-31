@@ -20,8 +20,8 @@
 #     cold (600 steps in), and a constant LR held for tens of thousands of
 #     steps is far more aggressive than a cosine that spends most of its budget
 #     decaying.
-#  4. eval/save every 100 with keep_last 5 — more frequent than the first run
-#     because the stop time is unknown; at most 100 steps (~1.2 h) can be lost
+#  4. eval/save every 50 with keep_last 5 — more frequent than the first run
+#     because the stop time is unknown; at most 50 steps (~37 min) can be lost
 #     to an unclean kill.
 #
 # It resumes from runs/orpheus-fa-cpu automatically (same output_dir): the
@@ -56,6 +56,6 @@ gradient_checkpointing: true
 
 output_dir: runs/orpheus-fa-cpu
 log_every: 10
-eval_every: 100
-save_every: 100
+eval_every: 50
+save_every: 50
 keep_last: 5
