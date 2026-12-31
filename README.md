@@ -63,12 +63,14 @@ python scripts/convert_piper_checkpoint.py \
 torchrun --nproc_per_node=4 scripts/train.py -c configs/base.yaml data.text_frontend=phonemes \
   train.init_from=data/pretrained/persian_init_phonemes.pt
 python scripts/train.py -c configs/laptop_phonemes.yaml      # 4 GB laptop GPU
+scripts/run_server_train.sh configs/server_cpu.yaml           # shared server: CPU only, 16 cores, 32 GB RAM (see below)
 tensorboard --logdir runs
 
 # 4. export + verify
+python scripts/export_torch.py --ckpt .../best.pt --out exports/torch       # PyTorch: slim inference-only model.pt
 python scripts/export_onnx.py --ckpt runs/persian-vits-finetune/checkpoints/best.pt --out exports/onnx
 python scripts/export_onnx.py --ckpt .../best.pt --out exports/onnx_tf --portable   # static shapes, RNG-free noise
-.venv-tf/bin/python scripts/export_tf.py --onnx exports/onnx_tf/model.onnx --out exports/tf   # SavedModel + TFLite
+.venv-tf/bin/python scripts/export_tf.py --onnx exports/onnx_tf/model.onnx --out exports/tf   # SavedModel + TFLite + Keras
 
 # 5. listen
 python scripts/synthesize.py --onnx exports/onnx/model.onnx --text "سلام، حال شما چطور است؟" --out hi.wav  # --speaker mana (default)
@@ -86,8 +88,36 @@ TensorFlow environment (TF has no Python 3.14 wheels):
 `conda create -p .venv-tf python=3.12 && .venv-tf/bin/pip install "tensorflow==2.19.*" tf_keras onnx2tf onnx==1.17.0 onnxruntime onnxsim onnx_graphsurgeon sng4onnx sne4onnx psutil ai_edge_litert`
 
 Measured export accuracy (max absolute error on the waveform): ONNX vs PyTorch ≤ 2e-5,
-TensorFlow vs ONNX ≤ 1.2e-5, TFLite fp32 vs ONNX ≤ 8e-6. The TF/TFLite model takes input padded to 400 tokens
+TensorFlow vs ONNX ≤ 2.4e-5, TFLite fp32 vs ONNX ≤ 2.4e-5, Keras vs ONNX ≤ 2.4e-5. The TF/TFLite/Keras model takes input padded to 400 tokens
 and returns a fixed 30 s buffer plus `output_lengths`, the number of valid samples.
+
+Export formats:
+| Format | File | Load with |
+|---|---|---|
+| PyTorch | `exports/torch/model.pt` (EMA generator + config, no optimizer) | `persian_tts.export.onnx_export.load_generator` |
+| ONNX | `exports/onnx/model.onnx` (+ Piper-style `model.onnx.json`) | onnxruntime, Piper |
+| TensorFlow | `exports/tf/saved_model/` | `tf.saved_model.load` |
+| TFLite | `exports/tf/saved_model/model_static_float32.tflite` (and `_float16`) | `tf.lite.Interpreter`, LiteRT |
+| Keras 3 | `exports/tf/model.keras` (needs `saved_model/` next to it) | `persian_tts.export.keras_model.load_keras_model` |
+
+onnx2tf's own `.keras` output does not load back (the rebuilt graph mixes int32/int64), so
+`model.keras` is a small Keras model with one layer that runs the converted SavedModel.
+
+## Training on a shared server (CPU only)
+`scripts/run_server_train.sh` starts a detached run that leaves room for other users:
+- **CPU:** pinned to 16 cores (`taskset`), 12 torch threads + 4 data workers, `nice -n 10`.
+- **RAM:** hard cap of 32 GB through a systemd user scope (`MemoryMax=32G`, no swap). The trainer
+  also checks its own RAM use (`train.max_ram_gb: 28`) and saves a checkpoint and stops before the hard cap.
+  The systemd cap is only used when `systemd-run --user` works, the cgroup memory controller is available to
+  your user, and lingering is on (`loginctl enable-linger`; otherwise the run would die at logout).
+  If any of these is missing, the script warns and relies on the trainer's own RAM check.
+- **Stop:** `kill -TERM $(cat runs/server_train.pid)` finishes the step and saves. Starting again resumes.
+
+```bash
+scripts/run_server_train.sh                                   # configs/server_cpu.yaml
+scripts/run_server_train.sh configs/server_cpu.yaml train.max_steps=200000
+tail -f runs/server_train.log
+```
 
 ## Training details
 - GAN training: mel L1 ×45, KL, feature matching, LSGAN with MPD+MSD. Generator and discriminator are both warm-started from Piper.

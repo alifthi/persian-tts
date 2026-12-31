@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Convert the exported ONNX model to TensorFlow SavedModel (+ TFLite) with onnx2tf, and verify.
+"""Convert the exported ONNX model to TensorFlow SavedModel, TFLite and Keras (model.keras), and verify.
 
 Run in the TensorFlow environment (Python <= 3.12):
     .venv-tf/bin/python scripts/export_tf.py --onnx exports/onnx/model.onnx --out exports/tf
@@ -78,6 +78,10 @@ def main():
                      "trim output to output_lengths samples")
     (out / "config.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding="utf-8")
 
+    # Keras 3 model around the SavedModel (see persian_tts/export/keras_model.py)
+    from persian_tts.export.keras_model import load_keras_model, save_keras_model
+    keras_path = save_keras_model(str(out), a.max_len)
+
     if a.no_verify:
         return
     import tensorflow as tf
@@ -114,7 +118,17 @@ def main():
     ref, ref_len = sess.run(None, {**feed, "input": np.array([ids], dtype=np.int64)})
     n = int(ref_len[0])
     print(f"tflite check: max_abs_err={np.abs(audio[:n] - ref.reshape(-1)[:n]).max():.2e}")
-    print("SavedModel:", out / "saved_model", "| TFLite:", sorted(p.name for p in (out / "saved_model").glob("*.tflite")))
+
+    # Keras check (reload from disk, same inputs as TFLite)
+    keras_model = load_keras_model(keras_path)
+    k_audio, k_len = keras_model([feed["input"], feed["input_lengths"], feed["scales"], feed["sid"]])
+    k_audio = np.asarray(k_audio).reshape(-1)
+    assert int(np.asarray(k_len)[0]) == n, "Keras output length differs from ONNX"
+    err = np.abs(k_audio[:n] - ref.reshape(-1)[:n]).max()
+    print(f"keras check: max_abs_err={err:.2e}")
+    assert err < 1e-2, "Keras output deviates from ONNX"
+    print("SavedModel:", out / "saved_model", "| TFLite:", sorted(p.name for p in (out / "saved_model").glob("*.tflite")),
+          "| Keras:", keras_path)
 
 
 if __name__ == "__main__":
