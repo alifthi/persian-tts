@@ -53,7 +53,8 @@ python -m venv .venv --system-site-packages && .venv/bin/pip install -e ".[dev]"
 # 1. data (incremental, re-runnable)
 python scripts/prepare_data.py --out data/processed --workers 16
 
-# 2. pretrained init (download rhasspy/piper-checkpoints _base_model first)
+# 2. pretrained init (rhasspy/piper-checkpoints is a *dataset* repo on Hugging Face)
+hf download rhasspy/piper-checkpoints --repo-type dataset --include "_base_model/*" --local-dir data/pretrained/piper_base
 python scripts/convert_piper_checkpoint.py \
   --ckpt data/pretrained/piper_base/_base_model/base_model.ckpt \
   --piper-config data/pretrained/piper_base/_base_model/config.json \
